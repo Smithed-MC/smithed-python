@@ -12,6 +12,7 @@ from beet import (
     Context,
     DataPack,
     DeserializationError,
+    ItemModel,
     JsonFileBase,
     Mcmeta,
     NamespaceFile,
@@ -43,6 +44,7 @@ from .formats import (
     successor,
 )
 from ..errors import InvalidMcmeta, InvalidPack
+from ..merging.item_models import merge_item_models
 from smithed.weld import scripts
 from ...type import JsonDict
 
@@ -157,6 +159,7 @@ def _create_empty_pack[T: (DataPack, ResourcePack)](pack_type: type[T]) -> T:
         pack = pack_type(extend_namespace=[UnknownAsset])
         use_auto_yaml(pack)
         model_merging(pack)
+        pack.merge_policy.extend_namespace(ItemModel, merge_item_models)
     elif pack_type is DataPack:
         pack = pack_type(extend_namespace=[UnknownData])
         use_auto_yaml(pack)

@@ -1,9 +1,10 @@
-from beet import Context, JsonFileBase, TagFile
+from beet import Context, ItemModel, JsonFileBase, TagFile
 from beet.contrib import model_merging
 
 from smithed.weld.toolchain.process import Pack
 
 from .handler import ConflictsHandler
+from .item_models import merge_item_models
 
 
 def apply_merging(handler: ConflictsHandler, pack: Pack):
@@ -19,6 +20,9 @@ def apply_merging(handler: ConflictsHandler, pack: Pack):
 def beet_default(ctx: Context):
     ctx.require(model_merging.beet_default)
     handler = ctx.inject(ConflictsHandler)
+
+    # Has to be registered before the handler, which would keep only one file.
+    ctx.assets.merge_policy.extend_namespace(ItemModel, merge_item_models)
 
     for pack in ctx.packs:
         apply_merging(handler, pack)
