@@ -9,6 +9,7 @@ from zipfile import Path as ZipPath
 from zipfile import ZipFile
 
 from beet import (
+    BinaryFile,
     Context,
     DataPack,
     DeserializationError,
@@ -50,6 +51,7 @@ logger = logging.getLogger("weld")
 
 INFINITY_SENTINEL = 2**31 - 1
 FILE_NAME_REGEX = re.compile(r"[^a-z\-_0-9]")
+LICENSE_NAME_REGEX = re.compile(r"license(?:[._-][^/\\]+)?", re.IGNORECASE)
 
 
 @dataclass(init=False)
@@ -296,6 +298,20 @@ class PackProcessor:
                 if _has_namespaced_content(assets):
                     packs.append(PackWithName(assets, name))
 
+                # Beet normally discards unknown files in the pack root. License
+                # notices must travel with the resources that are being merged.
+                if packs:
+                    licenses = {
+                        entry.name: entry.read_bytes()
+                        for entry in path.iterdir()
+                        if LICENSE_NAME_REGEX.fullmatch(entry.name)
+                        and entry.is_file()
+                        and not entry.is_symlink()
+                    }
+                    for loaded in packs:
+                        for filename, content in licenses.items():
+                            loaded.pack.extra[filename] = BinaryFile(content)
+
         except DeserializationError as err:
             if isinstance(err.file, Mcmeta):
                 cause = err.__cause__
@@ -321,6 +337,7 @@ class PackProcessor:
         logger.debug(f"Loading pack '{pack.name}' base content")
 
         source = _copy_pack(pack.pack)
+        self._preserve_licenses(PackWithName(source, pack.name))
         self.cache_pack(PackWithName(source, pack.name))
         base = _copy_pack(source)
         base.overlays.clear()
@@ -333,6 +350,44 @@ class PackProcessor:
                 self.ctx.assets.merge(rp)
 
         return source
+
+    def _preserve_licenses(self, pack: PackWithName[Pack]):
+        # Keep licenses outside the overlay merge, which compares and combines
+        # different versions of game resources rather than attribution notices.
+        destination = (
+            self.ctx.data if isinstance(pack.pack, DataPack) else self.ctx.assets
+        )
+        existing = {
+            filename.casefold()
+            for target in (self.ctx.data, self.ctx.assets)
+            for filename in target.extra
+        }
+        pack_id = pack.pack.mcmeta.data.get("id")
+        basename = Path(pack.name.replace("\\", "/")).stem
+        label = ""
+        for candidate in (pack_id, basename):
+            if isinstance(candidate, str):
+                label = FILE_NAME_REGEX.sub("_", candidate.lower()).strip("_-")
+                if label:
+                    break
+        label = label or "pack"
+
+        for filename in sorted(
+            pack.pack.extra, key=lambda name: (name.casefold(), name)
+        ):
+            if not LICENSE_NAME_REGEX.fullmatch(filename):
+                continue
+            path = Path(filename)
+            stem = f"{path.stem}_{label}"
+            name = f"{stem}{path.suffix}"
+            index = 2
+            # Compare case-insensitively for filesystems that cannot distinguish
+            # case, and across both pack types in case they share a Fabric JAR.
+            while name.casefold() in existing:
+                name = f"{stem}_{index}{path.suffix}"
+                index += 1
+            destination.extra[name] = pack.pack.extra.pop(filename)
+            existing.add(name.casefold())
 
     def cache_pack[T: (DataPack, ResourcePack)](
         self, pack: PackWithName[T], *, register: bool = True
