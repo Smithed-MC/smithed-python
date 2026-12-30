@@ -10,6 +10,11 @@ The python package for all things Smithed. Includes weld, cli, and libraries (vi
 pip install smithed
 ```
 
+Weld preserves root-level license files (such as `LICENSE`, `LICENSE.txt`,
+and `LICENSE-MIT`) from input packs. Their filenames receive the source pack ID,
+or the input's basename if no ID is available, and a numeric suffix for any
+collision. The files' original contents are unchanged.
+
 ## Contributing
 
 We use [uv](https://docs.astral.sh/uv/getting-started/installation/) to manage Python and project dependencies, [Ruff](https://docs.astral.sh/ruff/) for linting and formatting, and [ty](https://docs.astral.sh/ty/) for type checking.
