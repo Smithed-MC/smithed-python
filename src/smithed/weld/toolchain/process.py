@@ -9,6 +9,7 @@ from zipfile import Path as ZipPath
 from zipfile import ZipFile
 
 from beet import (
+    BinaryFile,
     Context,
     DataPack,
     DeserializationError,
@@ -167,6 +168,38 @@ def _create_empty_pack[T: (DataPack, ResourcePack)](pack_type: type[T]) -> T:
     return pack
 
 
+def _preserve_root_licenses(
+    path: Path | ZipPath, name: str, pack: Pack, destination: Pack
+):
+    """Keep each input's root license as a distinct, byte-preserving extra."""
+    identifier = pack.mcmeta.data.get("id")
+    if not isinstance(identifier, str) or not identifier:
+        identifier = Path(name).stem if isinstance(path, ZipPath) else Path(name).name
+    identifier = FILE_NAME_REGEX.sub("", identifier.lower().replace(" ", "_")) or "pack"
+
+    occupied = {
+        key.casefold() for key in itertools.chain(pack.extra, destination.extra)
+    }
+    for file in sorted(path.iterdir(), key=lambda entry: entry.name):
+        filename = file.name
+        # Also recognize licenses already renamed by a previous weld.
+        if not file.is_file() or not (
+            filename.casefold() == "license"
+            or filename.casefold().startswith(("license.", "license_", "license-"))
+        ):
+            continue
+
+        stem, suffix = Path(filename).stem, Path(filename).suffix
+        output = f"{stem}_{identifier}{suffix}"
+        index = 2
+        while output.casefold() in occupied:
+            output = f"{stem}_{identifier}_{index}{suffix}"
+            index += 1
+
+        pack.extra[output] = BinaryFile(file.read_bytes())
+        occupied.add(output.casefold())
+
+
 def _copy_pack[T: (DataPack, ResourcePack)](pack: T) -> T:
     """Copy files without replacing authored overlay bounds with beet defaults."""
     copied = pack.copy()
@@ -291,9 +324,11 @@ class PackProcessor:
 
                 # Only yield if there is actually content
                 if _has_namespaced_content(data):
+                    _preserve_root_licenses(path, name, data, self.ctx.data)
                     packs.append(PackWithName(data, name))
 
                 if _has_namespaced_content(assets):
+                    _preserve_root_licenses(path, name, assets, self.ctx.assets)
                     packs.append(PackWithName(assets, name))
 
         except DeserializationError as err:
